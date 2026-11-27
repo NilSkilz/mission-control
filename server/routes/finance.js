@@ -47,6 +47,22 @@ function monthsBetween(fromISO, toISO) {
   return Math.max(0, (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()));
 }
 
+// Which bank-feed transactions are a deposit to / withdrawal from each
+// ledger-tracked asset. NS&I: deposits go to 'NS&I', withdrawals arrive from a
+// code ending 'nspb'. Wealthify: DDs to 'Wealthify'/'Winterflood', withdrawals
+// arrive as a payment from Rob's own name with reference 'Wealthify'.
+const LEDGER_ASSETS = {
+  nsi: (t) => {
+    const cp = (t.counterparty || '').trim().toLowerCase();
+    return cp === 'ns&i' || cp === 'ns&i premium bonds' || cp.endsWith('nspb');
+  },
+  wealthify: (t) => {
+    const cp = (t.counterparty || '').trim().toLowerCase();
+    const ref = (t.description || '').trim().toLowerCase();
+    return cp.startsWith('wealthify') || cp.startsWith('winterflood') || ref === 'wealthify';
+  },
+};
+
 // ---- GET /api/finance/overview ----
 router.get('/overview', (req, res) => {
   if (!requireParent(req, res)) return;
@@ -72,6 +88,34 @@ router.get('/overview', (req, res) => {
        AND p.date = (SELECT MIN(date) FROM financeAssetValues WHERE assetId = s.id)
      ORDER BY s.kind, s.name
   `).all();
+
+  // Ledger-tracked assets (NS&I, Wealthify): the stored value is only an
+  // anchor (seed or a manual true-up from the app). Roll it forward with every
+  // deposit and withdrawal in the bank feeds since the anchor day, so money in
+  // and out shows up without anyone retyping the balance. Prize wins NS&I
+  // reinvests and Wealthify's market moves are invisible to the feeds, so an
+  // occasional true-up (tap the value) re-anchors it. Added 27 Nov 2026: the
+  // values had sat at the 24 Sep seed through £1,000 of NS&I deposits and two
+  // withdrawals.
+  const flowsSince = db.prepare(`
+    SELECT t.ts, t.amountMinor, t.counterparty, t.description
+      FROM financeTransactions t
+     WHERE t.ts >= date(?, '+1 day')
+  `);
+  for (const a of assets) {
+    const match = LEDGER_ASSETS[a.key];
+    if (!match || a.valueMinor == null || !a.valueDate) continue;
+    let inMinor = 0, outMinor = 0, last = null;
+    for (const t of flowsSince.all(a.valueDate)) {
+      if (!match(t)) continue;
+      if (t.amountMinor < 0) inMinor += -t.amountMinor; // left the bank, into the asset
+      else outMinor += t.amountMinor;                   // came back out to the bank
+      if (!last || t.ts > last) last = t.ts;
+    }
+    a.ledger = { anchorMinor: a.valueMinor, anchorDate: a.valueDate, anchorSource: a.valueSource,
+      inMinor, outMinor, lastFlowDate: last ? last.slice(0, 10) : null };
+    a.valueMinor = a.valueMinor + inMinor - outMinor;
+  }
 
   const mortgages = db.prepare('SELECT * FROM financeMortgages ORDER BY rateEndsOn').all().map((m) => {
     const payment = m.monthlyPaymentMinor || monthlyPayment(m.balanceMinor, m.ratePct, m.paymentsRemaining);
@@ -159,6 +203,9 @@ const SPEND_GROUPS = [
 function pnlGroup(t) {
   const cp = (t.counterparty || '').trim().toLowerCase();
   if (t.amountMinor > 0) {
+    // Taking money back out of Wealthify is our own money, not income
+    // (£480 in Jul and £80 in Nov 2026 were reading as Rob's pay).
+    if (LEDGER_ASSETS.wealthify(t)) return 'savings_out';
     if (cp.startsWith('supergroup') || cp.startsWith('aperture') || NAMES_ROB.has(cp)) return 'in_rob';
     if (NAMES_AIMEE.has(cp)) return 'in_aimee';
     return 'in_other';

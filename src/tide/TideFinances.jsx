@@ -277,6 +277,17 @@ function MortgageCard({ m }) {
   )
 }
 
+// Ledger-tracked assets (NS&I, Wealthify): the server rolls the last known
+// value forward with the deposits and withdrawals in the bank feeds, so show
+// the working: anchor, money in, money out.
+function ledgerLabel(l) {
+  const parts = [`${gbp(l.anchorMinor)} ${l.anchorSource === 'seed' ? 'start' : 'checked'} ${dateLabel(l.anchorDate)}`]
+  if (l.inMinor) parts.push(`+${gbp(l.inMinor)} paid in`)
+  if (l.outMinor) parts.push(`-${gbp(l.outMinor)} taken out`)
+  if (!l.inMinor && !l.outMinor) parts.push('no money in or out since')
+  return parts.join(' · ')
+}
+
 function AssetRow({ asset, onSaved }) {
   const [editing, setEditing] = useState(false)
   const [val, setVal] = useState('')
@@ -312,6 +323,7 @@ function AssetRow({ asset, onSaved }) {
         <div className="tide-sub" style={{ fontSize: 11 }} title={asset.valueNote || undefined}>
           {bought
             ? `bought ${gbp(asset.purchaseMinor)} · ${monthYear(asset.purchaseDate)} · est as of ${monthYear(asset.valueDate)}`
+            : asset.ledger ? ledgerLabel(asset.ledger)
             : asset.valueDate ? `as of ${dateLabel(asset.valueDate)}` : 'value needed'}
         </div>
         {bought && (
