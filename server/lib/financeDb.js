@@ -98,6 +98,22 @@ db.exec(`
   );
 `);
 
+// Sync bookkeeping (single row, id=1): the nightly cron and the page's manual
+// refresh button both report here. A parent's tap sets requestedAt; Jarvis's
+// poller on CT 110 sees it, runs finance-sync.py, which reports start/finish.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS financeSync (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    requestedAt TEXT,
+    requestedBy TEXT,
+    startedAt TEXT,
+    finishedAt TEXT,
+    ok INTEGER,
+    message TEXT
+  );
+  INSERT OR IGNORE INTO financeSync (id) VALUES (1);
+`);
+
 // Provider payment scheme (DIRECT_DEBIT, STANDING_ORDER, bacs, ...): the honest
 // signal for "committed bill" in the P&L. Added 24 Sep 2026, backfilled by sync.
 if (!db.prepare('PRAGMA table_info(financeTransactions)').all().some((c) => c.name === 'source')) {

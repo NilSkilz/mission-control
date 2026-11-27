@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Label, EmptyHint } from './widgets'
 
 // Cash flow series colours: polarity pair validated (CVD + contrast) against
@@ -633,6 +633,86 @@ function WishlistSection() {
   )
 }
 
+// "last synced" line + manual refresh. The bank sync runs on the Jarvis box,
+// so a tap queues a request that Jarvis picks up within ~10s; we poll the
+// status until that run finishes, then reload everything the page computes.
+function agoLabel(iso) {
+  if (!iso) return 'never'
+  const mins = Math.round((Date.now() - Date.parse(iso)) / 60000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins} min ago`
+  const d = new Date(iso)
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  const today = new Date().toDateString() === d.toDateString()
+  return today ? `today ${time}` : `${dateLabel(iso)} ${time}`
+}
+
+function SyncBar({ onSynced }) {
+  const [st, setSt] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState(null)
+  const timer = useRef(null)
+
+  const fetchStatus = () =>
+    fetch('/api/finance/sync-status').then((r) => (r.ok ? r.json() : null)).catch(() => null)
+
+  useEffect(() => {
+    fetchStatus().then((s) => {
+      setSt(s)
+      if (s && (s.state === 'queued' || s.state === 'running')) poll(s.requestedAt || s.startedAt)
+    })
+    return () => clearTimeout(timer.current)
+  }, [])
+
+  const poll = (since) => {
+    setBusy(true)
+    const started = Date.now()
+    const tick = async () => {
+      const s = await fetchStatus()
+      if (s) setSt(s)
+      const done = s && s.state === 'idle' && s.finishedAt && Date.parse(s.finishedAt) >= Date.parse(since)
+      if (done) {
+        setBusy(false)
+        setNote(s.ok ? 'updated' : `sync failed: ${s.message || 'unknown error'}`)
+        if (s.ok) onSynced()
+        return
+      }
+      if ((s && s.state === 'stuck') || Date.now() - started > 5 * 60 * 1000) {
+        setBusy(false)
+        setNote("Jarvis didn't pick that up. Try again in a minute.")
+        return
+      }
+      timer.current = setTimeout(tick, 3000)
+    }
+    timer.current = setTimeout(tick, 2000)
+  }
+
+  const refresh = async () => {
+    setNote(null)
+    const r = await fetch('/api/finance/refresh', { method: 'POST' }).catch(() => null)
+    const s = r ? await r.json().catch(() => null) : null
+    if (s) setSt(s)
+    if (!r || (!r.ok && r.status !== 429)) { setNote('could not reach Tide'); return }
+    if (r.status === 429) { setNote('synced under a minute ago'); return }
+    poll(s.requestedAt || new Date().toISOString())
+  }
+
+  let label = st ? `synced ${agoLabel(st.finishedAt)}` : ''
+  if (st && st.ok === false && !busy) label = `last sync failed ${agoLabel(st.finishedAt)}`
+  if (busy) label = st && st.state === 'running' ? 'syncing with the banks…' : 'asking Jarvis…'
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12, color: 'var(--tide-muted)' }}>
+      <span>{label}</span>
+      <button className="tide-btn tide-btn-ghost" onClick={refresh} disabled={busy}
+        style={{ fontSize: 12, padding: '4px 12px', opacity: busy ? 0.5 : 1 }}>
+        {busy ? '↻ refreshing…' : '↻ refresh'}
+      </button>
+      {note && <span>{note}</span>}
+    </div>
+  )
+}
+
 export default function TideFinances() {
   const [data, setData] = useState(null)
   const [pnl, setPnl] = useState(null)
@@ -676,6 +756,7 @@ export default function TideFinances() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+      <SyncBar onSynced={load} />
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
         <StatTile label="net worth" value={gbp(totals.netWorthMinor)} />
         <StatTile label="cash" value={gbp(totals.cashMinor)} tone={totals.cashMinor < 0 ? 'var(--tide-accent-ink)' : undefined} />

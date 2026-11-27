@@ -504,6 +504,69 @@ router.delete('/wishlist/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// ---- sync status + manual refresh ----
+// The bank sync runs on the Jarvis LXC, not here, so a refresh is a request
+// that Jarvis's poller (every ~10s) picks up. Status is derived from the
+// timestamps: pending = asked but not started, running = started not finished.
+const SYNC_COOLDOWN_MS = 60 * 1000;      // Starling rate-limits; don't hammer it
+const SYNC_STALE_MS = 3 * 60 * 1000;     // nobody picked it up / it hung
+
+function syncStatus() {
+  const row = db.prepare('SELECT * FROM financeSync WHERE id = 1').get() || {};
+  const t = (x) => (x ? Date.parse(x) : 0);
+  const now = Date.now();
+  const pending = !!row.requestedAt && t(row.requestedAt) > t(row.startedAt);
+  const running = !!row.startedAt && t(row.startedAt) > t(row.finishedAt);
+  let state = 'idle';
+  if (running) state = now - t(row.startedAt) > SYNC_STALE_MS * 3 ? 'stuck' : 'running';
+  else if (pending) state = now - t(row.requestedAt) > SYNC_STALE_MS ? 'stuck' : 'queued';
+  return {
+    state,
+    requestedAt: row.requestedAt || null,
+    requestedBy: row.requestedBy || null,
+    startedAt: row.startedAt || null,
+    finishedAt: row.finishedAt || null,
+    ok: row.ok == null ? null : !!row.ok,
+    message: row.message || null,
+    pending,
+  };
+}
+
+router.get('/sync-status', (req, res) => {
+  if (!requireParent(req, res)) return;
+  res.json(syncStatus());
+});
+
+// Parent taps "refresh": queue a sync unless one is already queued/running.
+router.post('/refresh', (req, res) => {
+  const me = requireParent(req, res);
+  if (!me) return;
+  const st = syncStatus();
+  if (st.state === 'queued' || st.state === 'running') return res.json(st);
+  if (st.finishedAt && Date.now() - Date.parse(st.finishedAt) < SYNC_COOLDOWN_MS) {
+    return res.status(429).json({ ...st, error: 'synced under a minute ago' });
+  }
+  db.prepare('UPDATE financeSync SET requestedAt = ?, requestedBy = ? WHERE id = 1')
+    .run(new Date().toISOString(), me === true ? 'jarvis' : me.username);
+  res.json(syncStatus());
+});
+
+// Jarvis's sync reports progress: { phase: 'start' } then { phase: 'finish', ok, message }.
+router.post('/sync-status', (req, res) => {
+  if (!req.isJarvis) return res.status(403).json({ error: 'sync key required' });
+  const { phase, ok, message } = req.body || {};
+  const ts = new Date().toISOString();
+  if (phase === 'start') {
+    db.prepare('UPDATE financeSync SET startedAt = ? WHERE id = 1').run(ts);
+  } else if (phase === 'finish') {
+    db.prepare('UPDATE financeSync SET finishedAt = ?, ok = ?, message = ? WHERE id = 1')
+      .run(ts, ok ? 1 : 0, message ? String(message).slice(0, 500) : null);
+  } else {
+    return res.status(400).json({ error: "phase must be 'start' or 'finish'" });
+  }
+  res.json(syncStatus());
+});
+
 // ---- POST /api/finance/asset-value  { key, valuePounds | valueMinor, date?, source?, note? } ----
 router.post('/asset-value', (req, res) => {
   if (!requireParent(req, res)) return;
