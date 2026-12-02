@@ -700,3 +700,17 @@ export async function updateEnmAgreement(id, patch) {
 export async function deleteEnmAgreement(id) {
   await request(`/enm/${id}`, { method: 'DELETE' })
 }
+
+// Projects shelf (parents only, per-person private)
+export async function getProjects() {
+  return request('/projects')
+}
+export async function addProject(project) {
+  return request('/projects', { method: 'POST', body: project })
+}
+export async function updateProject(id, patch) {
+  return request(`/projects/${id}`, { method: 'PATCH', body: patch })
+}
+export async function deleteProject(id) {
+  await request(`/projects/${id}`, { method: 'DELETE' })
+}

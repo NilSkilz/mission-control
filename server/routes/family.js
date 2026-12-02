@@ -987,4 +987,63 @@ router.delete('/enm/:id', (req, res) => {
   res.status(204).end();
 });
 
+// ==================== PROJECTS (PARENTS ONLY, PER-PERSON PRIVATE) ====================
+// The "what could I pick up" shelf. Same privacy model as the journal: scoped
+// to the acting user, no cross-parent reads, 404 on someone else's row so
+// existence never leaks. Jarvis keeps it current via X-Jarvis-Key.
+const PROJECT_STAGES = ['idea', 'planning', 'building', 'live', 'paused', 'parked', 'done'];
+const PROJECT_TEXT = { name: 200, area: 40, summary: 2000, nextStep: 1000, blocker: 1000 };
+
+function projectFields(body, { requireName }) {
+  const out = {};
+  for (const [k, max] of Object.entries(PROJECT_TEXT)) {
+    if (!(k in body)) continue;
+    out[k] = body[k] ? String(body[k]).slice(0, max).trim() || null : null;
+  }
+  if ('area' in out && out.area) out.area = out.area.toLowerCase();
+  if (requireName || 'name' in out) {
+    if (!out.name) return { error: 'a project needs a name' };
+  }
+  if ('stage' in body) {
+    const stage = String(body.stage || '').toLowerCase();
+    if (!PROJECT_STAGES.includes(stage)) return { error: `stage must be one of: ${PROJECT_STAGES.join(', ')}` };
+    out.stage = stage;
+  }
+  return { out };
+}
+
+// GET /projects -> my projects, most recently touched first, plus the stage list.
+router.get('/projects', (req, res) => {
+  const me = requireParent(req, res); if (!me) return;
+  const rows = db.prepare(
+    `SELECT id, name, stage, area, summary, nextStep, blocker, createdAt, updatedAt
+       FROM projects WHERE userId = ? ORDER BY updatedAt DESC`
+  ).all(me.id);
+  res.json({ projects: rows, stages: PROJECT_STAGES });
+});
+
+router.post('/projects', (req, res) => {
+  const me = requireParent(req, res); if (!me) return;
+  const { out, error } = projectFields(req.body || {}, { requireName: true });
+  if (error) return res.status(400).json({ error });
+  res.status(201).json(create('projects', { stage: 'idea', ...out, userId: me.id }));
+});
+
+router.patch('/projects/:id', (req, res) => {
+  const me = requireParent(req, res); if (!me) return;
+  const row = get('projects', req.params.id);
+  if (!row || row.userId !== me.id) return res.status(404).json({ error: 'not found' });
+  const { out, error } = projectFields(req.body || {}, { requireName: false });
+  if (error) return res.status(400).json({ error });
+  res.json(update('projects', req.params.id, out));
+});
+
+router.delete('/projects/:id', (req, res) => {
+  const me = requireParent(req, res); if (!me) return;
+  const row = get('projects', req.params.id);
+  if (!row || row.userId !== me.id) return res.status(404).json({ error: 'not found' });
+  remove('projects', req.params.id);
+  res.status(204).end();
+});
+
 export default router;

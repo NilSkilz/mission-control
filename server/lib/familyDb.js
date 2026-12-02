@@ -414,6 +414,27 @@ if (db.prepare('SELECT COUNT(*) AS n FROM enmAgreements').get().n === 0) {
   });
 }
 
+// Rob's project shelf ("projects" page). PER-PERSON private like the journal:
+// every query is scoped to the acting parent's id, so each parent only ever
+// sees their own list (Rob's has kink builds on it; Aimee never sees it, and
+// kids are role-gated out). One row per project he could pick up, with the
+// stage it's at and the next concrete step.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    userId TEXT NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL,
+    stage TEXT NOT NULL DEFAULT 'idea',     -- idea | planning | building | live | paused | parked | done
+    area TEXT,                              -- free-text tag: code, making, home, money...
+    summary TEXT,
+    nextStep TEXT,
+    blocker TEXT,                           -- what's stopping it, if anything
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(userId);
+`);
+
 const BOOL_COLUMNS = {
   choreTemplates: ['paid'],
   chores: ['paid'],

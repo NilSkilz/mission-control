@@ -12,6 +12,7 @@ import TidePeople from './tide/TidePeople'
 import TideHealth from './tide/TideHealth'
 import TideJournal from './tide/TideJournal'
 import TideEnm from './tide/TideEnm'
+import TideProjects from './tide/TideProjects'
 import TideOps from './tide/TideOps'
 import TideFinances from './tide/TideFinances'
 import TideSystem from './tide/TideSystem'
@@ -96,6 +97,7 @@ function AppRoutes() {
       <Route path="/people" element={<Family requireParent><TidePeople /></Family>} />
       <Route path="/health" element={<Family requireParent><TideHealth /></Family>} />
       <Route path="/journal" element={<Family requireParent><TideJournal /></Family>} />
+      <Route path="/projects" element={<Family requireParent><TideProjects /></Family>} />
       <Route path="/us" element={<Family requireParent><TideEnm /></Family>} />
       <Route path="/ops" element={<Family requireParent><TideOps /></Family>} />
       <Route path="/finances" element={<Family requireParent><TideFinances /></Family>} />
