@@ -8,6 +8,8 @@ import { authHeaders } from '../lib/data'
 // lines, Muse lets him chatter on his own, Electrocute is the zap. Audio comes
 // from the droidspeak server on the Jarvis box via the parents-only
 // /api/family/droid proxy (the clip library is house-use-only app audio).
+// The Voice switch flips between HCR's clips and our own MarcDuino slice
+// library (lib=md: 630 slices, auto-tagged; Canon is HCR-only).
 
 const API = `${import.meta.env.VITE_API_URL || ''}/api/family/droid`
 
@@ -64,6 +66,7 @@ function Seg({ value, options, onChange }) {
 export default function TideDroid() {
   const [lv, setLv] = useState(ZERO)
   const [mode, setMode] = useState('improv')
+  const [lib, setLib] = useState(() => localStorage.getItem('tide-droid-lib') || 'hcr')
   const [out, setOut] = useState('phone')
   const [pitch, setPitch] = useState(0)
   const [speed, setSpeed] = useState(1)
@@ -77,7 +80,8 @@ export default function TideDroid() {
   const src = useRef(null)
   const seed = useRef(Math.floor(Math.random() * 1e6))
   const live = useRef({})
-  live.current = { lv, pitch, speed, out }
+  live.current = { lv, pitch, speed, out, lib }
+  useEffect(() => { localStorage.setItem('tide-droid-lib', lib); if (lib === 'md') setMode('improv') }, [lib])
 
   // Web Audio, unlocked on the first tap (iOS won't play after an await otherwise)
   const unlock = () => {
@@ -92,8 +96,9 @@ export default function TideDroid() {
   }
 
   const params = (extra = {}) => {
-    const { lv: l, pitch: p, speed: sp } = live.current
+    const { lv: l, pitch: p, speed: sp, lib: lb } = live.current
     const q = { seed: seed.current++, pitch: p, speed: sp, ...extra }
+    if (lb === 'md') q.lib = 'md'
     if (!extra.canon && !extra.zap) {
       const any = LEDS.some((x) => l[x.key] > 0)
       if (any) LEDS.forEach((x) => { q[x.q] = l[x.key] })
@@ -184,8 +189,19 @@ export default function TideDroid() {
         </div>
 
         <div style={{ marginTop: 14 }}>
-          <Seg value={mode} onChange={setMode} options={[['improv', 'Improv'], ['canon', 'Canon']]} />
+          <Seg value={lib} onChange={setLib} options={[['hcr', 'HCR voice'], ['md', 'MarcDuino voice']]} />
+          {lib === 'md' && (
+            <p className="tide-sub" style={{ fontSize: 12, marginTop: 6 }}>
+              our 630 MarcDuino slices, auto-tagged (no hand tags yet). Canon is HCR-only.
+            </p>
+          )}
         </div>
+
+        {lib === 'hcr' && (
+          <div style={{ marginTop: 14 }}>
+            <Seg value={mode} onChange={setMode} options={[['improv', 'Improv'], ['canon', 'Canon']]} />
+          </div>
+        )}
 
         {mode === 'improv' && (
           <button
@@ -225,7 +241,7 @@ export default function TideDroid() {
         </div>
       </div>
 
-      {mode === 'canon' && (
+      {mode === 'canon' && lib === 'hcr' && (
         <div style={{ marginTop: 18 }}>
           <Label>canon · R2's film lines, rebuilt the HCR way</Label>
           <input className="tide-input" placeholder="search ('I did it', 'hurry', 'Leia'...)" value={search} onChange={(e) => setSearch(e.target.value)} />

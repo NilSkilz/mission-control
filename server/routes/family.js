@@ -1052,13 +1052,14 @@ router.delete('/projects/:id', (req, res) => {
 // commercial app audio (house use only), so this stays behind the parent login
 // and only whitelisted params pass through.
 const DROID_URL = process.env.DROIDSPEAK_URL || 'http://192.168.1.11:3090';
-const DROID_PARAMS = ['h', 's', 'a', 'sc', 'canon', 'zap', 'seed', 'pitch', 'speed', 'mood', 'intensity'];
+const DROID_PARAMS = ['h', 's', 'a', 'sc', 'canon', 'zap', 'seed', 'pitch', 'speed', 'mood', 'intensity', 'lib'];
 function droidQuery(src) {
   const q = new URLSearchParams({ engine: 'hcr' });
   for (const k of DROID_PARAMS) {
     const v = src[k];
     if (v === undefined || v === null || v === '') continue;
     if (k === 'mood') { if (/^[a-z]{2,12}$/.test(String(v))) q.set(k, String(v)); continue; }
+    if (k === 'lib') { if (v === 'md') q.set(k, 'md'); continue; }
     if (Number.isFinite(+v)) q.set(k, String(+v));
   }
   return q;
