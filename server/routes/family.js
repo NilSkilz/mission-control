@@ -1046,4 +1046,60 @@ router.delete('/projects/:id', (req, res) => {
   res.status(204).end();
 });
 
+// ==================== DROID (R2 vocaliser, PARENTS ONLY) ====================
+// Proxies the droidspeak server on the Jarvis box (LAN :3090) so the HCR-style
+// R2 panel works from cracky.co.uk away from home. The clip library is
+// commercial app audio (house use only), so this stays behind the parent login
+// and only whitelisted params pass through.
+const DROID_URL = process.env.DROIDSPEAK_URL || 'http://192.168.1.11:3090';
+const DROID_PARAMS = ['h', 's', 'a', 'sc', 'canon', 'zap', 'seed', 'pitch', 'speed', 'mood', 'intensity'];
+function droidQuery(src) {
+  const q = new URLSearchParams({ engine: 'hcr' });
+  for (const k of DROID_PARAMS) {
+    const v = src[k];
+    if (v === undefined || v === null || v === '') continue;
+    if (k === 'mood') { if (/^[a-z]{2,12}$/.test(String(v))) q.set(k, String(v)); continue; }
+    if (Number.isFinite(+v)) q.set(k, String(+v));
+  }
+  return q;
+}
+router.get('/droid/tts', async (req, res) => {
+  if (!requireParent(req, res)) return;
+  try {
+    const r = await fetch(`${DROID_URL}/api/tts.wav?${droidQuery(req.query)}`, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return res.status(502).json({ error: `droid ${r.status}` });
+    const buf = Buffer.from(await r.arrayBuffer());
+    res.set({
+      'Content-Type': 'audio/wav', 'Cache-Control': 'no-store',
+      'X-Droid-Line': r.headers.get('x-droidspeak-line') || '',
+      'X-Droid-Seconds': r.headers.get('x-droidspeak-seconds') || '',
+    }).send(buf);
+  } catch (e) {
+    res.status(502).json({ error: 'droid server unreachable' });
+  }
+});
+router.get('/droid/canon', async (req, res) => {
+  if (!requireParent(req, res)) return;
+  try {
+    const r = await fetch(`${DROID_URL}/api/hcr/canon`, { signal: AbortSignal.timeout(8000) });
+    res.status(r.status).json(await r.json());
+  } catch (e) {
+    res.status(502).json({ error: 'droid server unreachable' });
+  }
+});
+router.post('/droid/dome', async (req, res) => {
+  if (!requireParent(req, res)) return;
+  try {
+    const body = Object.fromEntries(droidQuery(req.body || {}));
+    delete body.engine;
+    const r = await fetch(`${DROID_URL}/api/hcr/dome`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(12000),
+    });
+    res.status(r.ok ? 200 : 502).json(r.ok ? { ok: true } : { error: `dome ${r.status}` });
+  } catch (e) {
+    res.status(502).json({ error: 'droid server unreachable' });
+  }
+});
+
 export default router;
