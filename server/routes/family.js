@@ -1047,19 +1047,18 @@ router.delete('/projects/:id', (req, res) => {
 });
 
 // ==================== DROID (R2 vocaliser, PARENTS ONLY) ====================
-// Proxies the droidspeak server on the Jarvis box (LAN :3090) so the HCR-style
-// R2 panel works from cracky.co.uk away from home. The clip library is
-// commercial app audio (house use only), so this stays behind the parent login
-// and only whitelisted params pass through.
+// Proxies the droidspeak server on the Jarvis box (LAN :3090) so the R2 mood
+// panel works from cracky.co.uk away from home. The voice is our own tagged
+// slice library, but the audio it plays is film-derived builder-club sound, so
+// this stays behind the parent login and only whitelisted params pass through.
 const DROID_URL = process.env.DROIDSPEAK_URL || 'http://192.168.1.11:3090';
-const DROID_PARAMS = ['h', 's', 'a', 'sc', 'canon', 'zap', 'seed', 'pitch', 'speed', 'mood', 'intensity', 'lib'];
+const DROID_PARAMS = ['h', 's', 'a', 'sc', 'zap', 'seed', 'pitch', 'speed', 'mood', 'intensity'];
 function droidQuery(src) {
-  const q = new URLSearchParams({ engine: 'hcr' });
+  const q = new URLSearchParams({ engine: 'vox' });
   for (const k of DROID_PARAMS) {
     const v = src[k];
     if (v === undefined || v === null || v === '') continue;
     if (k === 'mood') { if (/^[a-z]{2,12}$/.test(String(v))) q.set(k, String(v)); continue; }
-    if (k === 'lib') { if (v === 'md') q.set(k, 'md'); continue; }
     if (Number.isFinite(+v)) q.set(k, String(+v));
   }
   return q;
@@ -1072,18 +1071,8 @@ router.get('/droid/tts', async (req, res) => {
     const buf = Buffer.from(await r.arrayBuffer());
     res.set({
       'Content-Type': 'audio/wav', 'Cache-Control': 'no-store',
-      'X-Droid-Line': r.headers.get('x-droidspeak-line') || '',
       'X-Droid-Seconds': r.headers.get('x-droidspeak-seconds') || '',
     }).send(buf);
-  } catch (e) {
-    res.status(502).json({ error: 'droid server unreachable' });
-  }
-});
-router.get('/droid/canon', async (req, res) => {
-  if (!requireParent(req, res)) return;
-  try {
-    const r = await fetch(`${DROID_URL}/api/hcr/canon`, { signal: AbortSignal.timeout(8000) });
-    res.status(r.status).json(await r.json());
   } catch (e) {
     res.status(502).json({ error: 'droid server unreachable' });
   }
@@ -1093,7 +1082,7 @@ router.post('/droid/dome', async (req, res) => {
   try {
     const body = Object.fromEntries(droidQuery(req.body || {}));
     delete body.engine;
-    const r = await fetch(`${DROID_URL}/api/hcr/dome`, {
+    const r = await fetch(`${DROID_URL}/api/lib/dome`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body), signal: AbortSignal.timeout(12000),
     });

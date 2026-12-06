@@ -1,15 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Label } from './widgets'
+import { useEffect, useRef, useState } from 'react'
 import { authHeaders } from '../lib/data'
 
-// "droid": an HCR-style R2 vocaliser panel. Four emotion LEDs (Happy, Mad,
-// Sad, Scared), each tapped up to level 3 and freely combined; Improv builds a
-// fresh phrase from the blend, Canon plays HCR's own rebuilds of R2's film
-// lines, Muse lets him chatter on his own, Electrocute is the zap. Audio comes
-// from the droidspeak server on the Jarvis box via the parents-only
-// /api/family/droid proxy (the clip library is house-use-only app audio).
-// The Voice switch flips between HCR's clips and our own MarcDuino slice
-// library (lib=md: 630 slices, auto-tagged; Canon is HCR-only).
+// "droid": an R2 vocaliser panel. Four emotion LEDs (Happy, Mad, Sad, Scared),
+// each tapped up to level 3 and freely combined; VOCALISE builds a fresh phrase
+// from the blend, Muse lets him chatter on his own, Electrocute is the zap.
+// Audio comes from the droidspeak server on the Jarvis box via the parents-only
+// /api/family/droid proxy. The voice is our own tagged syllable library (1154
+// slices cut from the MarcDuino, RCProps and Padawan builder sets).
 
 const API = `${import.meta.env.VITE_API_URL || ''}/api/family/droid`
 
@@ -19,7 +16,6 @@ const LEDS = [
   { key: 'sad', q: 's', label: 'Sad', color: '#4f8fe8' },
   { key: 'scared', q: 'sc', label: 'Scared', color: '#9b6bd9' },
 ]
-const FILMS = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V', 6: 'VI', 7: 'VII', 8: 'VIII', 9: 'IX' }
 const ZERO = { happy: 0, angry: 0, sad: 0, scared: 0 }
 
 function Led({ led, level, onTap }) {
@@ -65,23 +61,18 @@ function Seg({ value, options, onChange }) {
 
 export default function TideDroid() {
   const [lv, setLv] = useState(ZERO)
-  const [mode, setMode] = useState('improv')
-  const [lib, setLib] = useState(() => localStorage.getItem('tide-droid-lib') || 'hcr')
   const [out, setOut] = useState('phone')
   const [pitch, setPitch] = useState(0)
   const [speed, setSpeed] = useState(1)
   const [muse, setMuse] = useState(false)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
-  const [lines, setLines] = useState(null)
-  const [search, setSearch] = useState('')
   const ctx = useRef(null)
   const last = useRef(null)
   const src = useRef(null)
   const seed = useRef(Math.floor(Math.random() * 1e6))
   const live = useRef({})
-  live.current = { lv, pitch, speed, out, lib }
-  useEffect(() => { localStorage.setItem('tide-droid-lib', lib); if (lib === 'md') setMode('improv') }, [lib])
+  live.current = { lv, pitch, speed, out }
 
   // Web Audio, unlocked on the first tap (iOS won't play after an await otherwise)
   const unlock = () => {
@@ -96,10 +87,9 @@ export default function TideDroid() {
   }
 
   const params = (extra = {}) => {
-    const { lv: l, pitch: p, speed: sp, lib: lb } = live.current
+    const { lv: l, pitch: p, speed: sp } = live.current
     const q = { seed: seed.current++, pitch: p, speed: sp, ...extra }
-    if (lb === 'md') q.lib = 'md'
-    if (!extra.canon && !extra.zap) {
+    if (!extra.zap) {
       const any = LEDS.some((x) => l[x.key] > 0)
       if (any) LEDS.forEach((x) => { q[x.q] = l[x.key] })
       else q.mood = 'chatty'
@@ -123,11 +113,10 @@ export default function TideDroid() {
     try {
       const r = await fetch(`${API}/tts?${new URLSearchParams(q)}`, { headers: authHeaders() })
       if (!r.ok) throw new Error(r.status === 502 ? 'R2 is offline (droid server unreachable)' : `HTTP ${r.status}`)
-      const line = decodeURIComponent(r.headers.get('X-Droid-Line') || '')
       const buf = await ctx.current.decodeAudioData(await r.arrayBuffer())
       last.current = buf
       playBuffer(buf)
-      setStatus(extra.canon ? `“${line || 'film line'}”` : extra.zap ? 'bzzzzt' : `${buf.duration.toFixed(1)}s`)
+      setStatus(extra.zap ? 'bzzzzt' : `${buf.duration.toFixed(1)}s`)
     } catch (e) {
       setStatus(e.message || 'something went wrong')
     }
@@ -145,28 +134,8 @@ export default function TideDroid() {
     return () => clearTimeout(t)
   }, [muse]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (mode !== 'canon' || lines) return
-    fetch(`${API}/canon`, { headers: authHeaders() })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((d) => setLines(d.lines || []))
-      .catch(() => setLines([]))
-  }, [mode, lines])
-
   const tapLed = (k) => { unlock(); setLv((p) => ({ ...p, [k]: (p[k] + 1) % 4 })) }
   const anyLit = LEDS.some((x) => lv[x.key] > 0)
-
-  // Canon list: filter by text, then rank by how well each line's film scores match the lit LEDs
-  const shown = useMemo(() => {
-    if (!lines) return []
-    const s = search.trim().toLowerCase()
-    let xs = lines.filter((l) => !s || (l.line || '').toLowerCase().includes(s) || (l.scene || '').toLowerCase().includes(s))
-    if (anyLit) {
-      const score = (l) => LEDS.reduce((a, x) => a - Math.abs((l.scores?.[x.key] || 0) - lv[x.key]), 0)
-      xs = xs.map((l) => ({ l, s: score(l) })).sort((a, b) => b.s - a.s).map((x) => x.l)
-    }
-    return xs.slice(0, 80)
-  }, [lines, search, lv, anyLit])
 
   return (
     <div style={{ maxWidth: 560 }}>
@@ -188,31 +157,18 @@ export default function TideDroid() {
           )}
         </div>
 
-        <div style={{ marginTop: 14 }}>
-          <Seg value={lib} onChange={setLib} options={[['hcr', 'HCR voice'], ['md', 'MarcDuino voice']]} />
-          {lib === 'md' && (
-            <p className="tide-sub" style={{ fontSize: 12, marginTop: 6 }}>
-              our 630 MarcDuino slices, auto-tagged (no hand tags yet). Canon is HCR-only.
-            </p>
-          )}
-        </div>
+        <p className="tide-sub" style={{ fontSize: 12, marginTop: 10 }}>
+          our own R2 library: 1154 syllables from the MarcDuino, RCProps and Padawan sets
+        </p>
 
-        {lib === 'hcr' && (
-          <div style={{ marginTop: 14 }}>
-            <Seg value={mode} onChange={setMode} options={[['improv', 'Improv'], ['canon', 'Canon']]} />
-          </div>
-        )}
-
-        {mode === 'improv' && (
-          <button
-            type="button" disabled={busy && out === 'dome'} onClick={() => say()}
-            style={{
-              width: '100%', marginTop: 14, padding: '22px 0', borderRadius: 20, border: 'none', cursor: 'pointer',
-              fontSize: 20, fontWeight: 800, letterSpacing: 1, color: '#fff',
-              background: 'linear-gradient(135deg, #3b6fd8, #6a8ff0)', boxShadow: '0 6px 18px #3b6fd855',
-            }}
-          >VOCALISE</button>
-        )}
+        <button
+          type="button" disabled={busy && out === 'dome'} onClick={() => say()}
+          style={{
+            width: '100%', marginTop: 14, padding: '22px 0', borderRadius: 20, border: 'none', cursor: 'pointer',
+            fontSize: 20, fontWeight: 800, letterSpacing: 1, color: '#fff',
+            background: 'linear-gradient(135deg, #3b6fd8, #6a8ff0)', boxShadow: '0 6px 18px #3b6fd855',
+          }}
+        >VOCALISE</button>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginTop: 12 }}>
           <button type="button" className={`tide-btn ${muse ? '' : 'tide-btn-ghost'}`} onClick={() => { unlock(); setMuse(!muse) }}>
@@ -241,34 +197,6 @@ export default function TideDroid() {
         </div>
       </div>
 
-      {mode === 'canon' && lib === 'hcr' && (
-        <div style={{ marginTop: 18 }}>
-          <Label>canon · R2's film lines, rebuilt the HCR way</Label>
-          <input className="tide-input" placeholder="search ('I did it', 'hurry', 'Leia'...)" value={search} onChange={(e) => setSearch(e.target.value)} />
-          <p className="tide-sub" style={{ fontSize: 12, marginTop: 6 }}>
-            {lines === null ? 'loading…' : anyLit ? 'sorted by the lit moods' : `${lines.length} lines`}
-          </p>
-          <div style={{ display: 'grid', gap: 8, marginTop: 6 }}>
-            {shown.map((l) => (
-              <button
-                key={l.id} type="button" className="tide-card" onClick={() => say({ canon: l.id })}
-                style={{ textAlign: 'left', padding: '10px 14px', cursor: 'pointer', border: '1px solid var(--tide-card-border)' }}
-              >
-                <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
-                  <span style={{ fontWeight: 700, flex: 1, color: 'var(--tide-ink)' }}>{l.line ? `“${l.line}”` : l.scene}</span>
-                  <span style={{ display: 'flex', gap: 3 }}>
-                    {LEDS.filter((x) => l.scores?.[x.key]).map((x) => (
-                      <span key={x.key} style={{ width: 8, height: 8, borderRadius: 8, background: x.color, opacity: 0.35 + 0.22 * l.scores[x.key] }} />
-                    ))}
-                  </span>
-                  <span className="tide-sub" style={{ fontSize: 11.5 }}>Ep {FILMS[l.film] || l.film}</span>
-                </div>
-                {l.line && <div className="tide-sub" style={{ fontSize: 12, marginTop: 2 }}>{l.scene}</div>}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   )
 }
