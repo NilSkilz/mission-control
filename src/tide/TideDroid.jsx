@@ -202,7 +202,7 @@ export default function TideDroid() {
           <button type="button" className={`tide-btn ${muse ? '' : 'tide-btn-ghost'}`} onClick={() => { unlock(); setMuse(!muse) }}>
             {muse ? 'Muse on' : 'Muse'}
           </button>
-          <button type="button" className="tide-btn tide-btn-ghost" onClick={() => say({ zap: 1 })}>⚡ Electrocute</button>
+          <button type="button" className="tide-btn tide-btn-ghost" onClick={() => say({ zap: 1 })}>Electrocute</button>
           <button type="button" className="tide-btn tide-btn-ghost" disabled={!last.current || out === 'dome'} onClick={again}>Again</button>
         </div>
 
