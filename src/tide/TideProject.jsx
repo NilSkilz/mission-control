@@ -131,6 +131,38 @@ function PaidInput({ item, onSave }) {
   )
 }
 
+// Short, tappable label for a part's link: "aliexpress", "amazon", etc.
+function linkLabel(url) {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, '')
+    const parts = host.split('.')
+    const name = parts.length > 2 && /^(co|com|org|net)$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : parts[parts.length - 2]
+    return name || 'link'
+  } catch { return 'link' }
+}
+
+// Render plain text with any http(s) URLs (and markdown [text](url) links) as real links.
+const LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g
+function Linkify({ text }) {
+  if (!text) return null
+  const out = []
+  let last = 0
+  let m
+  LINK_RE.lastIndex = 0
+  while ((m = LINK_RE.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index))
+    const href = m[2] || m[3]
+    const label = m[1] || (linkLabel(href) + ' ↗')
+    out.push(
+      <a key={m.index} href={href} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
+        style={{ color: 'var(--tide-accent-ink)', fontWeight: 600, textDecoration: 'underline', textUnderlineOffset: 2 }}>{label}</a>
+    )
+    last = m.index + m[0].length
+  }
+  if (last < text.length) out.push(text.slice(last))
+  return <>{out}</>
+}
+
 function ItemRow({ item, sections, onPatch, onDelete }) {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -154,11 +186,14 @@ function ItemRow({ item, sections, onPatch, onDelete }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14, lineHeight: 1.35, color: 'var(--tide-ink)', opacity: done ? 0.6 : 1, textDecoration: done ? 'line-through' : 'none' }}>
             {item.qty > 1 && <b>{item.qty}× </b>}{item.name}
-            {item.url && (
-              <a href={item.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} style={{ marginLeft: 6, color: 'var(--tide-accent-ink)', textDecoration: 'none' }}>↗</a>
-            )}
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', alignItems: 'center', marginTop: 4 }}>
+            {item.url && (
+              <a
+                href={item.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
+                style={{ fontSize: 12, fontWeight: 600, color: 'var(--tide-accent-ink)', textDecoration: 'none', padding: '3px 9px', borderRadius: 999, border: '1px solid var(--tide-accent-ink)' }}
+              >{linkLabel(item.url)} ↗</a>
+            )}
             {hasNum(item.estCost) && <span className="tide-sub" style={{ fontSize: 12 }}>guide {formatGBP(item.estCost)}</span>}
             {item.status !== 'need' && <PaidInput item={item} onSave={onPatch} />}
             {when && <span className="tide-sub" style={{ fontSize: 12 }}>{when}</span>}
@@ -167,7 +202,7 @@ function ItemRow({ item, sections, onPatch, onDelete }) {
       </div>
       {open && (
         <>
-          {item.note && <div className="tide-sub" style={{ marginTop: 8, fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{item.note}</div>}
+          {item.note && <div className="tide-sub" style={{ marginTop: 8, fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><Linkify text={item.note} /></div>}
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
             <button className="tide-btn tide-btn-ghost" style={{ padding: '5px 12px', fontSize: 12.5 }} onClick={(e) => { e.stopPropagation(); setEditing(true) }}>edit</button>
           </div>
@@ -201,7 +236,7 @@ function Notes({ notes, onAdd, onDelete }) {
         {notes.length === 0 && <EmptyHint>no notes yet.</EmptyHint>}
         {notes.map((n) => (
           <div key={n.id} className="tide-card" style={{ padding: '10px 12px' }}>
-            <div style={{ fontSize: 13.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', color: 'var(--tide-ink)' }}>{n.text}</div>
+            <div style={{ fontSize: 13.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', color: 'var(--tide-ink)' }}><Linkify text={n.text} /></div>
             <div style={{ display: 'flex', marginTop: 6 }}>
               <span className="tide-sub" style={{ fontSize: 11.5, flex: 1 }}>{noteDate(n.createdAt)}</span>
               <button
