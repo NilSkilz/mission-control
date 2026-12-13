@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Label, EmptyHint } from './widgets'
+import { Link } from 'react-router-dom'
+import { Label, EmptyHint, formatGBP } from './widgets'
 import { getProjects, addProject, updateProject, deleteProject } from '../lib/data'
 
 // "projects": Rob's shelf of things he could pick up, grouped by stage, each
@@ -117,6 +118,11 @@ function ProjectCard({ project, onSave, onDelete }) {
       {project.blocker && (
         <div style={{ marginTop: 4, fontSize: 13, lineHeight: 1.45, color: '#d05a5a' }}>⛔ {project.blocker}</div>
       )}
+      {project.itemCount > 0 && (
+        <div className="tide-sub" style={{ marginTop: 5, fontSize: 12.5 }}>
+          🧾 {project.itemsIn}/{project.itemCount} parts in{project.spent > 0 ? ` · ${formatGBP(project.spent)} spent` : ''}{project.noteCount > 0 ? ` · ${project.noteCount} note${project.noteCount === 1 ? '' : 's'}` : ''}
+        </div>
+      )}
       {open && (
         <>
           {project.summary && (
@@ -128,6 +134,11 @@ function ProjectCard({ project, onSave, onDelete }) {
               className="tide-btn tide-btn-ghost" style={{ padding: '5px 12px', fontSize: 12.5 }}
               onClick={(e) => { e.stopPropagation(); setEditing(true) }}
             >edit</button>
+            <Link
+              to={`/projects/${project.id}`} className="tide-btn tide-btn-primary"
+              style={{ padding: '5px 12px', fontSize: 12.5, textDecoration: 'none' }}
+              onClick={(e) => e.stopPropagation()}
+            >parts & notes →</Link>
           </div>
         </>
       )}

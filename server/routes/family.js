@@ -1016,8 +1016,12 @@ function projectFields(body, { requireName }) {
 router.get('/projects', (req, res) => {
   const me = requireParent(req, res); if (!me) return;
   const rows = db.prepare(
-    `SELECT id, name, stage, area, summary, nextStep, blocker, createdAt, updatedAt
-       FROM projects WHERE userId = ? ORDER BY updatedAt DESC`
+    `SELECT p.id, p.name, p.stage, p.area, p.summary, p.nextStep, p.blocker, p.createdAt, p.updatedAt,
+            (SELECT COUNT(*) FROM projectItems i WHERE i.projectId = p.id) AS itemCount,
+            (SELECT COUNT(*) FROM projectItems i WHERE i.projectId = p.id AND i.status IN ('delivered','have')) AS itemsIn,
+            (SELECT COALESCE(SUM(i.paid), 0) FROM projectItems i WHERE i.projectId = p.id) AS spent,
+            (SELECT COUNT(*) FROM projectNotes n WHERE n.projectId = p.id) AS noteCount
+       FROM projects p WHERE p.userId = ? ORDER BY p.updatedAt DESC`
   ).all(me.id);
   res.json({ projects: rows, stages: PROJECT_STAGES });
 });
@@ -1042,7 +1046,132 @@ router.delete('/projects/:id', (req, res) => {
   const me = requireParent(req, res); if (!me) return;
   const row = get('projects', req.params.id);
   if (!row || row.userId !== me.id) return res.status(404).json({ error: 'not found' });
+  db.prepare('DELETE FROM projectItems WHERE projectId = ?').run(req.params.id);
+  db.prepare('DELETE FROM projectNotes WHERE projectId = ?').run(req.params.id);
   remove('projects', req.params.id);
+  res.status(204).end();
+});
+
+// ---- project detail: parts list + notes log ----
+const ITEM_STATUSES = ['need', 'ordered', 'delivered', 'have'];
+const ITEM_TEXT = { section: 80, name: 300, url: 1000, note: 2000 };
+
+function myProject(req, res) {
+  const me = requireParent(req, res); if (!me) return null;
+  const project = get('projects', req.params.id);
+  if (!project || project.userId !== me.id) { res.status(404).json({ error: 'not found' }); return null; }
+  return { me, project };
+}
+
+function money(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(String(v).replace(/[£,\s]/g, ''));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : undefined;
+}
+
+function itemFields(body, { requireName, current }) {
+  const out = {};
+  for (const [k, max] of Object.entries(ITEM_TEXT)) {
+    if (!(k in body)) continue;
+    out[k] = body[k] ? String(body[k]).slice(0, max).trim() || null : null;
+  }
+  if (requireName || 'name' in out) {
+    if (!out.name) return { error: 'an item needs a name' };
+  }
+  for (const k of ['estCost', 'paid']) {
+    if (!(k in body)) continue;
+    const m = money(body[k]);
+    if (m === undefined) return { error: `${k} must be a number of pounds` };
+    out[k] = m;
+  }
+  if ('qty' in body) {
+    const q = parseInt(body.qty, 10);
+    out.qty = Number.isFinite(q) && q > 0 ? Math.min(q, 9999) : 1;
+  }
+  if ('sortOrder' in body) out.sortOrder = parseInt(body.sortOrder, 10) || 0;
+  if ('status' in body) {
+    const status = String(body.status || '').toLowerCase();
+    if (!ITEM_STATUSES.includes(status)) return { error: `status must be one of: ${ITEM_STATUSES.join(', ')}` };
+    out.status = status;
+    // Stamp the moment it moved, so the page can say "ordered 13 Dec".
+    const now = new Date().toISOString();
+    const prev = current?.status;
+    if (status !== prev) {
+      if (status === 'ordered') { out.orderedAt = current?.orderedAt || now; out.deliveredAt = null; }
+      if (status === 'delivered') { out.deliveredAt = now; if (!current?.orderedAt) out.orderedAt = now; }
+      if (status === 'need') { out.orderedAt = null; out.deliveredAt = null; }
+    }
+  }
+  return { out };
+}
+
+// GET /projects/:id -> the project, its parts and its notes (newest first).
+router.get('/projects/:id', (req, res) => {
+  const ctx = myProject(req, res); if (!ctx) return;
+  const items = db.prepare(
+    'SELECT * FROM projectItems WHERE projectId = ? AND userId = ? ORDER BY sortOrder, createdAt'
+  ).all(req.params.id, ctx.me.id);
+  const notes = db.prepare(
+    'SELECT * FROM projectNotes WHERE projectId = ? AND userId = ? ORDER BY createdAt DESC'
+  ).all(req.params.id, ctx.me.id);
+  res.json({ project: ctx.project, items, notes, statuses: ITEM_STATUSES, stages: PROJECT_STAGES });
+});
+
+router.post('/projects/:id/items', (req, res) => {
+  const ctx = myProject(req, res); if (!ctx) return;
+  const { out, error } = itemFields(req.body || {}, { requireName: true });
+  if (error) return res.status(400).json({ error });
+  if (!('sortOrder' in out)) {
+    const max = db.prepare('SELECT COALESCE(MAX(sortOrder), 0) AS m FROM projectItems WHERE projectId = ?').get(req.params.id).m;
+    out.sortOrder = max + 10;
+  }
+  const item = create('projectItems', { status: 'need', qty: 1, ...out, projectId: req.params.id, userId: ctx.me.id });
+  update('projects', req.params.id, {});
+  res.status(201).json(item);
+});
+
+router.patch('/projects/:id/items/:itemId', (req, res) => {
+  const ctx = myProject(req, res); if (!ctx) return;
+  const row = get('projectItems', req.params.itemId);
+  if (!row || row.projectId !== req.params.id || row.userId !== ctx.me.id) return res.status(404).json({ error: 'not found' });
+  const { out, error } = itemFields(req.body || {}, { requireName: false, current: row });
+  if (error) return res.status(400).json({ error });
+  const item = update('projectItems', req.params.itemId, out);
+  update('projects', req.params.id, {});
+  res.json(item);
+});
+
+router.delete('/projects/:id/items/:itemId', (req, res) => {
+  const ctx = myProject(req, res); if (!ctx) return;
+  const row = get('projectItems', req.params.itemId);
+  if (!row || row.projectId !== req.params.id || row.userId !== ctx.me.id) return res.status(404).json({ error: 'not found' });
+  remove('projectItems', req.params.itemId);
+  res.status(204).end();
+});
+
+router.post('/projects/:id/notes', (req, res) => {
+  const ctx = myProject(req, res); if (!ctx) return;
+  const text = String(req.body?.text || '').slice(0, 5000).trim();
+  if (!text) return res.status(400).json({ error: 'a note needs some words' });
+  const note = create('projectNotes', { text, projectId: req.params.id, userId: ctx.me.id });
+  update('projects', req.params.id, {});
+  res.status(201).json(note);
+});
+
+router.patch('/projects/:id/notes/:noteId', (req, res) => {
+  const ctx = myProject(req, res); if (!ctx) return;
+  const row = get('projectNotes', req.params.noteId);
+  if (!row || row.projectId !== req.params.id || row.userId !== ctx.me.id) return res.status(404).json({ error: 'not found' });
+  const text = String(req.body?.text || '').slice(0, 5000).trim();
+  if (!text) return res.status(400).json({ error: 'a note needs some words' });
+  res.json(update('projectNotes', req.params.noteId, { text }));
+});
+
+router.delete('/projects/:id/notes/:noteId', (req, res) => {
+  const ctx = myProject(req, res); if (!ctx) return;
+  const row = get('projectNotes', req.params.noteId);
+  if (!row || row.projectId !== req.params.id || row.userId !== ctx.me.id) return res.status(404).json({ error: 'not found' });
+  remove('projectNotes', req.params.noteId);
   res.status(204).end();
 });
 

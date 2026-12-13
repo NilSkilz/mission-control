@@ -435,6 +435,42 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(userId);
 `);
 
+// Per-project parts list + notes log (the project detail page). Same privacy
+// as projects: every row carries userId and is only ever read back scoped to
+// the acting parent. Costs are pounds (REAL). estCost is the guide price,
+// paid is what Rob actually paid; status walks need -> ordered -> delivered,
+// or "have" for kit already in the drawer.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS projectItems (
+    id TEXT PRIMARY KEY,
+    projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    userId TEXT NOT NULL REFERENCES users(id),
+    section TEXT,
+    name TEXT NOT NULL,
+    url TEXT,
+    qty INTEGER NOT NULL DEFAULT 1,
+    estCost REAL,
+    paid REAL,
+    status TEXT NOT NULL DEFAULT 'need',    -- need | ordered | delivered | have
+    note TEXT,
+    orderedAt TEXT,
+    deliveredAt TEXT,
+    sortOrder INTEGER NOT NULL DEFAULT 0,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_projectItems_project ON projectItems(projectId);
+  CREATE TABLE IF NOT EXISTS projectNotes (
+    id TEXT PRIMARY KEY,
+    projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    userId TEXT NOT NULL REFERENCES users(id),
+    text TEXT NOT NULL,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_projectNotes_project ON projectNotes(projectId);
+`);
+
 const BOOL_COLUMNS = {
   choreTemplates: ['paid'],
   chores: ['paid'],

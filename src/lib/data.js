@@ -714,3 +714,22 @@ export async function updateProject(id, patch) {
 export async function deleteProject(id) {
   await request(`/projects/${id}`, { method: 'DELETE' })
 }
+export async function getProjectDetail(id) {
+  return request(`/projects/${id}`)
+}
+export async function addProjectItem(id, item) {
+  return request(`/projects/${id}/items`, { method: 'POST', body: item })
+}
+export async function updateProjectItem(id, itemId, patch) {
+  return request(`/projects/${id}/items/${itemId}`, { method: 'PATCH', body: patch })
+}
+export async function deleteProjectItem(id, itemId) {
+  await request(`/projects/${id}/items/${itemId}`, { method: 'DELETE' })
+}
+export async function addProjectNote(id, text) {
+  return request(`/projects/${id}/notes`, { method: 'POST', body: { text } })
+}
+export async function deleteProjectNote(id, noteId) {
+  await request(`/projects/${id}/notes/${noteId}`, { method: 'DELETE' })
+}
+
