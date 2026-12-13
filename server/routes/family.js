@@ -1102,6 +1102,10 @@ function itemFields(body, { requireName, current }) {
       if (status === 'need') { out.orderedAt = null; out.deliveredAt = null; }
     }
   }
+  // Explicit dates win (backfilling something ordered days ago).
+  for (const k of ['orderedAt', 'deliveredAt']) {
+    if (body[k] && !Number.isNaN(Date.parse(body[k]))) out[k] = new Date(body[k]).toISOString();
+  }
   return { out };
 }
 
