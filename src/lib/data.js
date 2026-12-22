@@ -733,3 +733,17 @@ export async function deleteProjectNote(id, noteId) {
   await request(`/projects/${id}/notes/${noteId}`, { method: 'DELETE' })
 }
 
+
+// Component stock (parents only, per-person private)
+export async function getStock(q = '') {
+  return request(`/stock${q ? `?q=${encodeURIComponent(q)}` : ''}`)
+}
+export async function addStockItem(item) {
+  return request('/stock', { method: 'POST', body: item })
+}
+export async function updateStockItem(id, patch) {
+  return request(`/stock/${id}`, { method: 'PATCH', body: patch })
+}
+export async function deleteStockItem(id) {
+  await request(`/stock/${id}`, { method: 'DELETE' })
+}

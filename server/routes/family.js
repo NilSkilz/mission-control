@@ -1179,6 +1179,94 @@ router.delete('/projects/:id/notes/:noteId', (req, res) => {
   res.status(204).end();
 });
 
+// ==================== STOCK (PARENTS ONLY, PER-PERSON PRIVATE) ====================
+// Component inventory: what's in the drawers and where. Scoped to the acting
+// parent exactly like projects. Jarvis bulk-logs photo hauls via POST /stock/bulk.
+const STOCK_TEXT = { name: 200, category: 60, spec: 120, package: 60, location: 120, source: 120, url: 1000, note: 2000, projectItemId: 64 };
+
+function stockFields(body, { requireName }) {
+  const out = {};
+  for (const [k, max] of Object.entries(STOCK_TEXT)) {
+    if (!(k in body)) continue;
+    out[k] = body[k] !== null && body[k] !== undefined && body[k] !== '' ? String(body[k]).slice(0, max).trim() || null : null;
+  }
+  if (out.category) out.category = out.category.toLowerCase();
+  if (requireName || 'name' in out) {
+    if (!out.name) return { error: 'a stock item needs a name' };
+  }
+  for (const k of ['qty', 'lowAt']) {
+    if (!(k in body)) continue;
+    if (body[k] === null || body[k] === '' || body[k] === undefined) { out[k] = null; continue; }
+    const n = parseInt(body[k], 10);
+    if (!Number.isFinite(n) || n < 0) return { error: `${k} must be a whole number, or empty for "some"` };
+    out[k] = Math.min(n, 1000000);
+  }
+  return { out };
+}
+
+// GET /stock?q= -> my stock (optionally searched), plus known categories + locations for pickers.
+router.get('/stock', (req, res) => {
+  const me = requireParent(req, res); if (!me) return;
+  const q = String(req.query.q || '').trim().toLowerCase();
+  let rows = db.prepare('SELECT * FROM stockItems WHERE userId = ? ORDER BY category, name, spec').all(me.id);
+  if (q) {
+    const terms = q.split(/\s+/);
+    rows = rows.filter((r) => {
+      const hay = [r.name, r.category, r.spec, r.package, r.location, r.note, r.source].filter(Boolean).join(' ').toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+  }
+  const all = db.prepare('SELECT DISTINCT category, location FROM stockItems WHERE userId = ?').all(me.id);
+  res.json({
+    items: rows,
+    categories: [...new Set(all.map((r) => r.category).filter(Boolean))].sort(),
+    locations: [...new Set(all.map((r) => r.location).filter(Boolean))].sort(),
+  });
+});
+
+router.post('/stock', (req, res) => {
+  const me = requireParent(req, res); if (!me) return;
+  const { out, error } = stockFields(req.body || {}, { requireName: true });
+  if (error) return res.status(400).json({ error });
+  res.status(201).json(create('stockItems', { ...out, userId: me.id }));
+});
+
+// POST /stock/bulk { items: [...] } -> logs a whole haul in one go; per-item errors reported, the rest still land.
+router.post('/stock/bulk', (req, res) => {
+  const me = requireParent(req, res); if (!me) return;
+  const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 500) : [];
+  const created = []; const failures = [];
+  items.forEach((it, i) => {
+    const { out, error } = stockFields(it || {}, { requireName: true });
+    if (error) failures.push({ index: i, error });
+    else created.push(create('stockItems', { ...out, userId: me.id }));
+  });
+  res.status(201).json({ created, failures });
+});
+
+// PATCH /stock/:id — fields, or { delta: -2 } to use/add some without retyping the count.
+router.patch('/stock/:id', (req, res) => {
+  const me = requireParent(req, res); if (!me) return;
+  const row = get('stockItems', req.params.id);
+  if (!row || row.userId !== me.id) return res.status(404).json({ error: 'not found' });
+  const { out, error } = stockFields(req.body || {}, { requireName: false });
+  if (error) return res.status(400).json({ error });
+  if ('delta' in (req.body || {})) {
+    const d = parseInt(req.body.delta, 10);
+    if (!Number.isFinite(d)) return res.status(400).json({ error: 'delta must be a whole number' });
+    out.qty = Math.max(0, (row.qty ?? 0) + d);
+  }
+  res.json(update('stockItems', req.params.id, out));
+});
+
+router.delete('/stock/:id', (req, res) => {
+  const me = requireParent(req, res); if (!me) return;
+  const row = get('stockItems', req.params.id);
+  if (!row || row.userId !== me.id) return res.status(404).json({ error: 'not found' });
+  remove('stockItems', req.params.id);
+  res.status(204).end();
+});
+
 // ==================== DROID (R2 vocaliser, PARENTS ONLY) ====================
 // Proxies the droidspeak server on the Jarvis box (LAN :3090) so the R2 mood
 // panel works from cracky.co.uk away from home. The voice is our own tagged

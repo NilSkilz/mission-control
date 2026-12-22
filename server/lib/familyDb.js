@@ -471,6 +471,32 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_projectNotes_project ON projectNotes(projectId);
 `);
 
+// Rob's component stock ("stock" page): everything in the drawers, bins and
+// bags around the house, and where it lives. Same per-person privacy as
+// projects. qty NULL means "some, uncounted" so a quick photo log doesn't
+// need a count. lowAt is an optional reorder threshold. Jarvis does most of
+// the data entry from photos via the X-Jarvis-Key API.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS stockItems (
+    id TEXT PRIMARY KEY,
+    userId TEXT NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL,
+    category TEXT,                          -- passives, ics, modules, connectors, motion, power, wire, tools...
+    spec TEXT,                              -- value / variant: 10k, 0.1uF 50V, M3x8, 0-40kPa
+    package TEXT,                           -- DIP-20, TO-220, 0805, module, breakout
+    qty INTEGER,                            -- NULL = some, not counted
+    location TEXT,                          -- gridfinity A3, red drawer 2, office shelf bag
+    lowAt INTEGER,
+    source TEXT,                            -- aliexpress Dec 2026, salvage, amazon
+    url TEXT,
+    note TEXT,
+    projectItemId TEXT,                     -- the BOM line it arrived for, if any
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_stockItems_user ON stockItems(userId);
+`);
+
 const BOOL_COLUMNS = {
   choreTemplates: ['paid'],
   chores: ['paid'],
