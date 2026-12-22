@@ -15,6 +15,7 @@ import TideEnm from './tide/TideEnm'
 import TideProjects from './tide/TideProjects'
 import TideProject from './tide/TideProject'
 import TideStock from './tide/TideStock'
+import TideLaser from './tide/TideLaser'
 import TideDroid from './tide/TideDroid'
 import TideOps from './tide/TideOps'
 import TideFinances from './tide/TideFinances'
@@ -103,6 +104,7 @@ function AppRoutes() {
       <Route path="/projects" element={<Family requireParent><TideProjects /></Family>} />
       <Route path="/projects/:id" element={<Family requireParent><TideProject /></Family>} />
       <Route path="/stock" element={<Family requireParent><TideStock /></Family>} />
+      <Route path="/laser" element={<Family requireParent><TideLaser /></Family>} />
       <Route path="/droid" element={<Family requireParent><TideDroid /></Family>} />
       <Route path="/us" element={<Family requireParent><TideEnm /></Family>} />
       <Route path="/ops" element={<Family requireParent><TideOps /></Family>} />
